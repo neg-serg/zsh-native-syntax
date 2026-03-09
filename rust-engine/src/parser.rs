@@ -451,8 +451,10 @@ impl<'a> Parser<'a> {
         let kind = self.classify_word(word, has_glob, has_equals, equals_pos);
 
         // For path tokens, emit sub-regions for path separators
-        if matches!(kind, TokenKind::Path | TokenKind::PathToDir) {
-            emit_path_subregions(word, start, kind, out);
+        // Autodirectory segments use PathToDir style (themed via [paths] section)
+        if matches!(kind, TokenKind::Path | TokenKind::PathToDir | TokenKind::Autodirectory) {
+            let segment_kind = if kind == TokenKind::Autodirectory { TokenKind::PathToDir } else { kind };
+            emit_path_subregions(word, start, segment_kind, out);
         } else if kind == TokenKind::Assign {
             emit_assign_subregions(word, start, equals_pos, out);
         } else {
@@ -628,6 +630,16 @@ impl<'a> Parser<'a> {
                 TokenKind::SingleSqBracket
             } else if word == b"[[" && matches!(base_kind, TokenKind::ReservedWord) {
                 TokenKind::DoubleSqBracket
+            } else if matches!(base_kind, TokenKind::Unknown) && looks_like_path(word) {
+                // Unknown command that looks like a path — check filesystem
+                let path_type = self.classifier.path_type(word);
+                if path_type == 2 {
+                    TokenKind::Autodirectory
+                } else if path_type == 1 {
+                    TokenKind::Path
+                } else {
+                    base_kind
+                }
             } else {
                 base_kind
             }
