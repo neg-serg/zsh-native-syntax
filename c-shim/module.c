@@ -53,6 +53,7 @@ bin_znsyn_highlight(UNUSED(char *name), UNUSED(char **argv),
     int rc;
     size_t i;
     char **arr;
+    uint32_t cursor_pos = UINT32_MAX;
 
     if (!g_engine)
         return 1;
@@ -64,6 +65,13 @@ bin_znsyn_highlight(UNUSED(char *name), UNUSED(char **argv),
 
     buf_len = strlen(buffer);
 
+    /* Read CURSOR parameter for paired-bracket matching */
+    {
+        zlong cval = getiparam("CURSOR");
+        if (cval >= 0 && (size_t)cval <= buf_len)
+            cursor_pos = (uint32_t)cval;
+    }
+
     /* Call the Rust engine */
     rc = znsyn_engine_highlight(
         g_engine,
@@ -71,7 +79,8 @@ bin_znsyn_highlight(UNUSED(char *name), UNUSED(char **argv),
         buf_len,
         g_regions,
         REGION_BUF_CAP,
-        &out_len
+        &out_len,
+        cursor_pos
     );
 
     if (rc != ZNSYN_OK || out_len == 0)
@@ -173,6 +182,21 @@ static void load_custom_styles(void)
         {"double-hyphen-option", 37},
         {"pathseparator", 43},
         {"path-to-dir", 44},
+        /* Feature 003: Extended theme section tokens */
+        {"bracket-level-1", 45}, {"bracket-level-2", 46},
+        {"bracket-level-3", 47}, {"paired-bracket", 48},
+        {"forvar", 49}, {"fornum", 50},
+        {"foroper", 51}, {"forsep", 52},
+        {"case-input", 53}, {"case-parentheses", 54},
+        {"case-condition", 55},
+        {"mathvar", 56}, {"mathnum", 57}, {"matherr", 58},
+        {"here-string-tri", 59}, {"here-string-text", 60},
+        {"here-string-var", 61},
+        {"single-sq-bracket", 62}, {"double-sq-bracket", 63},
+        {"double-paren", 64},
+        {"globbing-ext", 65}, {"variable", 66},
+        {"assign-array-bracket", 67},
+        {"paramvar", 68}, {"paramoper", 69}, {"paramdefault", 70},
         {NULL, 0}
     };
 

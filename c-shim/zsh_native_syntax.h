@@ -51,7 +51,56 @@ extern "C" {
 #define ZNSYN_TOKEN_PATH            17
 #define ZNSYN_TOKEN_DEFAULT         18
 #define ZNSYN_TOKEN_ARG0            19
-/* ... additional token kinds up to 47 defined in data-model.md */
+#define ZNSYN_TOKEN_SUFFIX_ALIAS    20
+#define ZNSYN_TOKEN_GLOBAL_ALIAS    21
+#define ZNSYN_TOKEN_AUTODIRECTORY   22
+#define ZNSYN_TOKEN_BACK_QUOTED_DELIM  23
+#define ZNSYN_TOKEN_SINGLE_QUOTED_UNCLOSED 24
+#define ZNSYN_TOKEN_DOUBLE_QUOTED_UNCLOSED 25
+#define ZNSYN_TOKEN_DOLLAR_QUOTED_UNCLOSED 26
+#define ZNSYN_TOKEN_CMD_SUBSTITUTION      27
+#define ZNSYN_TOKEN_CMD_SUBST_DELIM       28
+#define ZNSYN_TOKEN_PROC_SUBSTITUTION     29
+#define ZNSYN_TOKEN_PROC_SUBST_DELIM      30
+#define ZNSYN_TOKEN_DOLLAR_DOUBLE_QUOTED  31
+#define ZNSYN_TOKEN_BACK_DOUBLE_QUOTED    32
+#define ZNSYN_TOKEN_BACK_DOLLAR_QUOTED    33
+#define ZNSYN_TOKEN_RC_QUOTE              34
+#define ZNSYN_TOKEN_HISTORY_EXPANSION     35
+#define ZNSYN_TOKEN_SINGLE_HYPHEN_OPT     36
+#define ZNSYN_TOKEN_DOUBLE_HYPHEN_OPT     37
+#define ZNSYN_TOKEN_PATH_PREFIX           38
+#define ZNSYN_TOKEN_NAMED_FD              39
+#define ZNSYN_TOKEN_NUMERIC_FD            40
+#define ZNSYN_TOKEN_ARITHMETIC_EXP        41
+#define ZNSYN_TOKEN_BACK_QUOTED_UNCLOSED  42
+/* Feature 003: Extended theme section tokens */
+#define ZNSYN_TOKEN_BRACKET_LEVEL_1       45
+#define ZNSYN_TOKEN_BRACKET_LEVEL_2       46
+#define ZNSYN_TOKEN_BRACKET_LEVEL_3       47
+#define ZNSYN_TOKEN_PAIRED_BRACKET        48
+#define ZNSYN_TOKEN_FOR_VAR               49
+#define ZNSYN_TOKEN_FOR_NUM               50
+#define ZNSYN_TOKEN_FOR_OPER              51
+#define ZNSYN_TOKEN_FOR_SEP               52
+#define ZNSYN_TOKEN_CASE_INPUT            53
+#define ZNSYN_TOKEN_CASE_PARENTHESES      54
+#define ZNSYN_TOKEN_CASE_CONDITION        55
+#define ZNSYN_TOKEN_MATH_VAR              56
+#define ZNSYN_TOKEN_MATH_NUM              57
+#define ZNSYN_TOKEN_MATH_ERR              58
+#define ZNSYN_TOKEN_HERE_STRING_TRI       59
+#define ZNSYN_TOKEN_HERE_STRING_TEXT       60
+#define ZNSYN_TOKEN_HERE_STRING_VAR       61
+#define ZNSYN_TOKEN_SINGLE_SQ_BRACKET     62
+#define ZNSYN_TOKEN_DOUBLE_SQ_BRACKET     63
+#define ZNSYN_TOKEN_DOUBLE_PAREN          64
+#define ZNSYN_TOKEN_GLOBBING_EXT          65
+#define ZNSYN_TOKEN_VARIABLE              66
+#define ZNSYN_TOKEN_ASSIGN_ARRAY_BRACKET  67
+#define ZNSYN_TOKEN_PARAM_VAR             68
+#define ZNSYN_TOKEN_PARAM_OPER            69
+#define ZNSYN_TOKEN_PARAM_DEFAULT         70
 
 /* ── Command Classification Codes ────────────────────────────── */
 /* Returned by the command_classifier callback.                    */
@@ -153,7 +202,8 @@ int znsyn_engine_highlight(
     size_t buffer_len,
     znsyn_region_t *out,
     size_t out_cap,
-    size_t *out_len
+    size_t *out_len,
+    uint32_t cursor_pos
 );
 
 /* ── Style Configuration ─────────────────────────────────────── */
@@ -237,7 +287,7 @@ const char *znsyn_engine_get_style_str(
 
 #define ZNSYN_TOKEN_PATH_SEPARATOR  43
 #define ZNSYN_TOKEN_PATH_TO_DIR     44
-#define ZNSYN_NUM_TOKEN_KINDS       45
+#define ZNSYN_NUM_TOKEN_KINDS       71
 
 /* ── Path checker return values ─────────────────────────────── */
 
