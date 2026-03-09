@@ -67,6 +67,12 @@ impl<'a> Scanner<'a> {
         self.input.len()
     }
 
+    /// Access the full input slice.
+    #[inline(always)]
+    pub fn input(&self) -> &'a [u8] {
+        self.input
+    }
+
     /// Skip ASCII whitespace (space, tab).
     #[inline(always)]
     pub fn skip_whitespace(&mut self) {

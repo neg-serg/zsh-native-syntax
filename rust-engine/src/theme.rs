@@ -48,7 +48,42 @@ pub fn ini_key_to_token_kind(section: &str, key: &str) -> Option<u8> {
         // [other]
         ("other", "assign") => Some(TokenKind::Assign as u8),
         ("other", "history-expansion") => Some(TokenKind::HistoryExpansion as u8),
-        // Ignored keys/sections
+        ("other", "variable") => Some(TokenKind::Variable as u8),
+        ("other", "assign-array-bracket") => Some(TokenKind::AssignArrayBracket as u8),
+        // [base] extended keys
+        ("base", "here-string-tri") => Some(TokenKind::HereStringTri as u8),
+        ("base", "here-string-text") => Some(TokenKind::HereStringText as u8),
+        ("base", "here-string-var") => Some(TokenKind::HereStringVar as u8),
+        ("base", "exec-descriptor") => Some(TokenKind::NumericFd as u8),
+        // [command-point] extended keys
+        ("command-point", "single-sq-bracket") => Some(TokenKind::SingleSqBracket as u8),
+        ("command-point", "double-sq-bracket") => Some(TokenKind::DoubleSqBracket as u8),
+        ("command-point", "double-paren") => Some(TokenKind::DoubleParen as u8),
+        // [paths] extended keys
+        ("paths", "globbing-ext") => Some(TokenKind::GlobbingExt as u8),
+        // [brackets]
+        ("brackets", "bracket-level-1") => Some(TokenKind::BracketLevel1 as u8),
+        ("brackets", "bracket-level-2") => Some(TokenKind::BracketLevel2 as u8),
+        ("brackets", "bracket-level-3") => Some(TokenKind::BracketLevel3 as u8),
+        ("brackets", "paired-bracket") => Some(TokenKind::PairedBracket as u8),
+        // [math]
+        ("math", "mathvar") => Some(TokenKind::MathVar as u8),
+        ("math", "mathnum") => Some(TokenKind::MathNum as u8),
+        ("math", "matherr") => Some(TokenKind::MathErr as u8),
+        // [for-loop]
+        ("for-loop", "forvar") => Some(TokenKind::ForVar as u8),
+        ("for-loop", "fornum") => Some(TokenKind::ForNum as u8),
+        ("for-loop", "foroper") => Some(TokenKind::ForOper as u8),
+        ("for-loop", "forsep") => Some(TokenKind::ForSep as u8),
+        // [case]
+        ("case", "case-input") => Some(TokenKind::CaseInput as u8),
+        ("case", "case-parentheses") => Some(TokenKind::CaseParentheses as u8),
+        ("case", "case-condition") => Some(TokenKind::CaseCondition as u8),
+        // [param-expansion]
+        ("param-expansion", "paramvar") => Some(TokenKind::ParamVar as u8),
+        ("param-expansion", "paramoper") => Some(TokenKind::ParamOper as u8),
+        ("param-expansion", "paramdefault") => Some(TokenKind::ParamDefault as u8),
+        // Ignored keys/sections (F-Sy-H meta-styles, secondary, etc.)
         _ => None,
     }
 }
