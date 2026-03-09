@@ -1,0 +1,35 @@
+# Vendored dependencies
+zsh-src/
+
+# Rust
+target/
+*.rs.bk
+*.rlib
+*.prof*
+
+# C build artifacts
+build/
+*.o
+*.so
+*.dylib
+*.a
+*.exe
+autom4te.cache/
+config.status
+config.log
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env*
+*.log
+*.tmp
