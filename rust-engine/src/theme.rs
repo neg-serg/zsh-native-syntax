@@ -61,6 +61,7 @@ pub fn ini_key_to_token_kind(section: &str, key: &str) -> Option<u8> {
         ("command-point", "double-paren") => Some(TokenKind::DoubleParen as u8),
         // [paths] extended keys
         ("paths", "globbing-ext") => Some(TokenKind::GlobbingExt as u8),
+        ("paths", "path-tilde") => Some(TokenKind::PathTilde as u8),
         // [brackets]
         ("brackets", "bracket-level-1") => Some(TokenKind::BracketLevel1 as u8),
         ("brackets", "bracket-level-2") => Some(TokenKind::BracketLevel2 as u8),

@@ -197,6 +197,8 @@ static void load_custom_styles(void)
         {"globbing-ext", 65}, {"variable", 66},
         {"assign-array-bracket", 67},
         {"paramvar", 68}, {"paramoper", 69}, {"paramdefault", 70},
+        /* Feature 004: path-tilde */
+        {"path-tilde", 71},
         {NULL, 0}
     };
 

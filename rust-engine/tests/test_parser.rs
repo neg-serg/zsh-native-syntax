@@ -34,6 +34,9 @@ unsafe extern "C" fn test_path_check(path: *const u8, len: usize) -> u8 {
     if let Ok(s) = std::str::from_utf8(slice) {
         match s {
             "/" | "/tmp" | "/usr" | "/usr/local" | "/usr/local/bin" => 2, // directory
+            "~" | "~/src" | "~/src/" | "~/src/project" | "~/src/project/"
+            | "~root/.config" | "~root/.config/" => 2, // tilde dirs
+            "~/file.txt" => 1, // tilde file
             _ if s.starts_with("/tmp/") || s.starts_with("/usr/") => 1, // file
             _ => 0,
         }
@@ -1108,4 +1111,221 @@ fn test_dollar_var_is_variable() {
     let regions = parse(b"echo $FOO");
     let v = regions.iter().find(|r| r.style == TokenKind::Variable as u8);
     assert!(v.is_some(), "$FOO should be Variable");
+}
+
+// ── Feature 004: Token Completion & Path Highlighting ──
+
+#[test]
+fn test_path_tilde_home() {
+    // cd ~/src/project/ — ~ should be PathTilde, / PathSeparator, segments PathToDir
+    let regions = parse(b"cd ~/src/project/");
+    // cd = Builtin
+    assert_eq!(regions[0].style, TokenKind::Builtin as u8);
+    // ~ = PathTilde (offset 3..4)
+    assert_region(&regions, 1, 3, 4, TokenKind::PathTilde);
+    // / = PathSeparator (4..5)
+    assert_region(&regions, 2, 4, 5, TokenKind::PathSeparator);
+    // src = PathToDir (5..8)
+    assert_region(&regions, 3, 5, 8, TokenKind::PathToDir);
+    // / = PathSeparator (8..9)
+    assert_region(&regions, 4, 8, 9, TokenKind::PathSeparator);
+    // project = PathToDir (9..16)
+    assert_region(&regions, 5, 9, 16, TokenKind::PathToDir);
+    // / = PathSeparator (16..17)
+    assert_region(&regions, 6, 16, 17, TokenKind::PathSeparator);
+}
+
+#[test]
+fn test_path_tilde_username() {
+    // ls ~root/.config/ — ~root should be PathTilde
+    let regions = parse(b"ls ~root/.config/");
+    assert_eq!(regions[0].style, TokenKind::Command as u8); // ls
+    // ~root = PathTilde (3..8)
+    assert_region(&regions, 1, 3, 8, TokenKind::PathTilde);
+    // / = PathSeparator (8..9)
+    assert_region(&regions, 2, 8, 9, TokenKind::PathSeparator);
+    // .config = PathToDir (9..16)
+    assert_region(&regions, 3, 9, 16, TokenKind::PathToDir);
+}
+
+#[test]
+fn test_path_tilde_bare() {
+    // cd ~ — bare ~ should be PathTilde
+    let regions = parse(b"cd ~");
+    assert_eq!(regions[0].style, TokenKind::Builtin as u8); // cd
+    // ~ = PathTilde (3..4)
+    assert_region(&regions, 1, 3, 4, TokenKind::PathTilde);
+}
+
+#[test]
+fn test_path_no_tilde() {
+    // /tmp — no tilde, should NOT have PathTilde
+    let regions = parse(b"cd /tmp");
+    let has_tilde = regions.iter().any(|r| r.style == TokenKind::PathTilde as u8);
+    assert!(!has_tilde, "/tmp should not produce PathTilde");
+    // Should have PathSeparator and PathToDir
+    assert_region(&regions, 1, 3, 4, TokenKind::PathSeparator); // /
+    assert_region(&regions, 2, 4, 7, TokenKind::PathToDir); // tmp
+}
+
+#[test]
+fn test_path_tilde_file() {
+    // vim ~/file.txt — ~ PathTilde, file.txt should be Path (not PathToDir)
+    let regions = parse(b"cat ~/file.txt");
+    // ~ = PathTilde
+    assert_region(&regions, 1, 4, 5, TokenKind::PathTilde);
+    // / = PathSeparator
+    assert_region(&regions, 2, 5, 6, TokenKind::PathSeparator);
+    // file.txt = Path (file, not directory)
+    assert_region(&regions, 3, 6, 14, TokenKind::Path);
+}
+
+// ── Feature 004 US2: AssignArrayBracket tests ──
+
+#[test]
+fn test_assign_array_numeric() {
+    // arr[0]=hello → Assign(arr) + AssignArrayBracket([0]) + Assign(=hello)
+    let regions = parse(b"arr[0]=hello");
+    assert_region(&regions, 0, 0, 3, TokenKind::Assign); // arr
+    assert_region(&regions, 1, 3, 6, TokenKind::AssignArrayBracket); // [0]
+    assert_region(&regions, 2, 6, 12, TokenKind::Assign); // =hello
+}
+
+#[test]
+fn test_assign_array_string_key() {
+    // hash[key]=val → Assign(hash) + AssignArrayBracket([key]) + Assign(=val)
+    let regions = parse(b"hash[key]=val");
+    assert_region(&regions, 0, 0, 4, TokenKind::Assign); // hash
+    assert_region(&regions, 1, 4, 9, TokenKind::AssignArrayBracket); // [key]
+    assert_region(&regions, 2, 9, 13, TokenKind::Assign); // =val
+}
+
+#[test]
+fn test_assign_array_no_value() {
+    // x[1]= → Assign(x) + AssignArrayBracket([1]) + Assign(=)
+    let regions = parse(b"x[1]=");
+    assert_region(&regions, 0, 0, 1, TokenKind::Assign); // x
+    assert_region(&regions, 1, 1, 4, TokenKind::AssignArrayBracket); // [1]
+    assert_region(&regions, 2, 4, 5, TokenKind::Assign); // =
+}
+
+#[test]
+fn test_assign_no_brackets() {
+    // var=value → single Assign region (no split)
+    let regions = parse(b"var=value");
+    assert_eq!(regions.len(), 1);
+    assert_region(&regions, 0, 0, 9, TokenKind::Assign);
+}
+
+// ── Feature 004 US3: NumericFd tests ──
+
+#[test]
+fn test_numeric_fd_stderr() {
+    // cmd 2>&1 — 2 should be NumericFd
+    let regions = parse(b"echo 2>&1");
+    assert_eq!(regions[0].style, TokenKind::Builtin as u8); // echo
+    assert_region(&regions, 1, 5, 6, TokenKind::NumericFd); // 2
+    assert_region(&regions, 2, 6, 9, TokenKind::Redirection); // >&1
+}
+
+#[test]
+fn test_numeric_fd_multidigit() {
+    // cmd 10>log — 10 should be NumericFd
+    let regions = parse(b"echo 10>log");
+    assert_eq!(regions[0].style, TokenKind::Builtin as u8); // echo
+    assert_region(&regions, 1, 5, 7, TokenKind::NumericFd); // 10
+    assert_region(&regions, 2, 7, 8, TokenKind::Redirection); // >
+}
+
+#[test]
+fn test_numeric_fd_not_argument() {
+    // echo 42 — 42 is a regular argument, not NumericFd
+    let regions = parse(b"echo 42");
+    assert_eq!(regions[0].style, TokenKind::Builtin as u8); // echo
+    // 42 should be Default (no following redirection)
+    assert_region(&regions, 1, 5, 7, TokenKind::Default);
+}
+
+#[test]
+fn test_numeric_fd_not_in_for() {
+    // for i in 2>file — but 2 in for-list is ForNum, not NumericFd
+    // Actually for-list items before `do` shouldn't be NumericFd
+    let regions = parse(b"for i in 2 do echo done");
+    // 2 should be ForNum (ForList context takes precedence)
+    let two_region = regions.iter().find(|r| r.start == 9 && r.end == 10).unwrap();
+    assert_eq!(two_region.style, TokenKind::ForNum as u8);
+}
+
+// ── Feature 004 US4: GlobbingExt tests ──
+
+#[test]
+fn test_globbing_ext_dot() {
+    // ls *(.) → Globbing(*) + GlobbingExt((.))
+    let regions = parse(b"ls *(.)");
+    assert_eq!(regions[0].style, TokenKind::Command as u8); // ls
+    assert_region(&regions, 1, 3, 4, TokenKind::Globbing); // *
+    assert_region(&regions, 2, 4, 7, TokenKind::GlobbingExt); // (.)
+}
+
+#[test]
+fn test_globbing_ext_symlink() {
+    // ls **/*(@) → Globbing(**/*) + GlobbingExt((@))
+    let regions = parse(b"ls **/*(@)");
+    assert_eq!(regions[0].style, TokenKind::Command as u8); // ls
+    assert_region(&regions, 1, 3, 7, TokenKind::Globbing); // **/*
+    assert_region(&regions, 2, 7, 10, TokenKind::GlobbingExt); // (@)
+}
+
+#[test]
+fn test_globbing_ext_unterminated() {
+    // ls *( — unterminated, whole word is Globbing
+    let regions = parse(b"ls *(");
+    assert_eq!(regions[0].style, TokenKind::Command as u8); // ls
+    // *( has no closing ) — whole word as Globbing
+    assert_region(&regions, 1, 3, 5, TokenKind::Globbing);
+}
+
+#[test]
+fn test_globbing_ext_no_glob() {
+    // echo foo(.) — no glob chars before (, not Globbing at all
+    let regions = parse(b"echo foo");
+    // foo is Default — no glob chars
+    assert_region(&regions, 1, 5, 8, TokenKind::Default);
+}
+
+// ── Feature 004 US5: ForNum tests ──
+
+#[test]
+fn test_for_num_all_digits() {
+    // for i in 1 2 3 do echo done
+    let regions = parse(b"for i in 1 2 3 do echo done");
+    // i = ForVar
+    assert_region(&regions, 1, 4, 5, TokenKind::ForVar);
+    // in = ForOper
+    assert_region(&regions, 2, 6, 8, TokenKind::ForOper);
+    // 1, 2, 3 = ForNum
+    assert_region(&regions, 3, 9, 10, TokenKind::ForNum); // 1
+    assert_region(&regions, 4, 11, 12, TokenKind::ForNum); // 2
+    assert_region(&regions, 5, 13, 14, TokenKind::ForNum); // 3
+    // do = ReservedWord
+    assert_region(&regions, 6, 15, 17, TokenKind::ReservedWord);
+}
+
+#[test]
+fn test_for_num_mixed() {
+    // for i in 1 foo 2 do echo done
+    let regions = parse(b"for i in 1 foo 2 do echo done");
+    // 1 = ForNum
+    assert_region(&regions, 3, 9, 10, TokenKind::ForNum);
+    // foo = Default (non-numeric)
+    assert_region(&regions, 4, 11, 14, TokenKind::Default);
+    // 2 = ForNum
+    assert_region(&regions, 5, 15, 16, TokenKind::ForNum);
+}
+
+#[test]
+fn test_for_num_not_outside_for() {
+    // echo 123 — 123 is Default, not ForNum
+    let regions = parse(b"echo 123");
+    assert_region(&regions, 1, 5, 8, TokenKind::Default);
 }

@@ -101,6 +101,8 @@ extern "C" {
 #define ZNSYN_TOKEN_PARAM_VAR             68
 #define ZNSYN_TOKEN_PARAM_OPER            69
 #define ZNSYN_TOKEN_PARAM_DEFAULT         70
+/* Feature 004: Token completion & path highlighting */
+#define ZNSYN_TOKEN_PATH_TILDE            71
 
 /* ── Command Classification Codes ────────────────────────────── */
 /* Returned by the command_classifier callback.                    */
@@ -287,7 +289,7 @@ const char *znsyn_engine_get_style_str(
 
 #define ZNSYN_TOKEN_PATH_SEPARATOR  43
 #define ZNSYN_TOKEN_PATH_TO_DIR     44
-#define ZNSYN_NUM_TOKEN_KINDS       71
+#define ZNSYN_NUM_TOKEN_KINDS       72
 
 /* ── Path checker return values ─────────────────────────────── */
 

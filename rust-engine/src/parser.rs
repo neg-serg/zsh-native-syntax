@@ -428,17 +428,68 @@ impl<'a> Parser<'a> {
             )
         };
 
+        // NumericFd detection: all-digit word followed by < or > (not in ForList context)
+        if !has_glob
+            && !has_equals
+            && !matches!(self.context, ParseContext::ForList | ParseContext::ForVariable)
+            && !word.is_empty()
+            && word.iter().all(|&b| b.is_ascii_digit())
+        {
+            if let Some(next) = self.scanner.peek() {
+                if next == b'<' || next == b'>' {
+                    out.push(HighlightRegion {
+                        start: start as u32,
+                        end: end as u32,
+                        style: TokenKind::NumericFd as u8,
+                    });
+                    // Don't update context — the redirection scanner handles that
+                    return;
+                }
+            }
+        }
+
         let kind = self.classify_word(word, has_glob, has_equals, equals_pos);
 
         // For path tokens, emit sub-regions for path separators
         if matches!(kind, TokenKind::Path | TokenKind::PathToDir) {
             emit_path_subregions(word, start, kind, out);
+        } else if kind == TokenKind::Assign {
+            emit_assign_subregions(word, start, equals_pos, out);
         } else {
             out.push(HighlightRegion {
                 start: start as u32,
                 end: end as u32,
                 style: kind as u8,
             });
+        }
+
+        // GlobbingExt: if we just emitted Globbing and next char is `(`, consume qualifier
+        if kind == TokenKind::Globbing {
+            if let Some(b'(') = self.scanner.peek() {
+                let ext_start = self.scanner.pos();
+                self.scanner.advance(); // consume (
+                // Scan to matching )
+                let mut found_close = false;
+                while let Some(b) = self.scanner.peek() {
+                    self.scanner.advance();
+                    if b == b')' {
+                        found_close = true;
+                        break;
+                    }
+                }
+                if found_close {
+                    out.push(HighlightRegion {
+                        start: ext_start as u32,
+                        end: self.scanner.pos() as u32,
+                        style: TokenKind::GlobbingExt as u8,
+                    });
+                } else {
+                    // Unterminated — extend the Globbing region to include `(`
+                    if let Some(last) = out.last_mut() {
+                        last.end = self.scanner.pos() as u32;
+                    }
+                }
+            }
         }
 
         // Update parser state based on what we just classified
@@ -519,6 +570,14 @@ impl<'a> Parser<'a> {
             return TokenKind::ReservedWord;
         }
 
+        // For-list: all-digit words are ForNum
+        if self.context == ParseContext::ForList
+            && !word.is_empty()
+            && word.iter().all(|&b| b.is_ascii_digit())
+        {
+            return TokenKind::ForNum;
+        }
+
         // Case input: word after `case`
         if self.context == ParseContext::CaseInput {
             return TokenKind::CaseInput;
@@ -542,10 +601,10 @@ impl<'a> Parser<'a> {
             return TokenKind::ReservedWord;
         }
 
-        // Assignment: VAR=value (equals not at position 0, left side is valid identifier)
+        // Assignment: VAR=value or VAR[idx]=value (equals not at position 0)
         if has_equals && equals_pos > 0 && self.context.is_command_position() {
             let left = &word[..equals_pos];
-            if is_valid_identifier(left) {
+            if is_valid_identifier(left) || is_array_assign_left(left) {
                 return TokenKind::Assign;
             }
         }
@@ -1930,6 +1989,24 @@ fn bracket_level_token(depth: u32) -> TokenKind {
 }
 
 /// Check if a byte sequence is a valid zsh identifier (for assignment detection).
+/// Check if a byte sequence looks like `identifier[...]` (array assignment left side).
+fn is_array_assign_left(s: &[u8]) -> bool {
+    if let Some(bracket_pos) = s.iter().position(|&b| b == b'[') {
+        if bracket_pos == 0 {
+            return false;
+        }
+        // Part before [ must be a valid identifier
+        let ident = &s[..bracket_pos];
+        if !is_valid_identifier(ident) {
+            return false;
+        }
+        // Must end with ]
+        s.last() == Some(&b']')
+    } else {
+        false
+    }
+}
+
 fn is_valid_identifier(s: &[u8]) -> bool {
     if s.is_empty() {
         return false;
@@ -1941,7 +2018,7 @@ fn is_valid_identifier(s: &[u8]) -> bool {
     s[1..].iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// Emit sub-regions for a path word: PathSeparator for `/`, path_kind for segments.
+/// Emit sub-regions for a path word: PathTilde for `~`, PathSeparator for `/`, path_kind for segments.
 fn emit_path_subregions(
     word: &[u8],
     base_offset: usize,
@@ -1949,6 +2026,21 @@ fn emit_path_subregions(
     out: &mut Vec<HighlightRegion>,
 ) {
     let mut i = 0;
+
+    // Detect leading ~ or ~username at position 0
+    if !word.is_empty() && word[0] == b'~' {
+        i = 1;
+        // Scan past username chars: [a-zA-Z0-9_.-]
+        while i < word.len() && (word[i].is_ascii_alphanumeric() || word[i] == b'_' || word[i] == b'.' || word[i] == b'-') {
+            i += 1;
+        }
+        out.push(HighlightRegion {
+            start: base_offset as u32,
+            end: (base_offset + i) as u32,
+            style: TokenKind::PathTilde as u8,
+        });
+    }
+
     while i < word.len() {
         if word[i] == b'/' {
             // Emit PathSeparator for the `/`
@@ -1973,6 +2065,53 @@ fn emit_path_subregions(
             }
         }
     }
+}
+
+/// Split an assignment word into sub-regions when it contains array brackets.
+///
+/// `arr[idx]=value` → Assign(`arr`) + AssignArrayBracket(`[idx]`) + Assign(`=value`)
+/// Plain `var=value` → single Assign region.
+fn emit_assign_subregions(
+    word: &[u8],
+    base_offset: usize,
+    equals_pos: usize,
+    out: &mut Vec<HighlightRegion>,
+) {
+    // Look for `[` in the identifier part (before `=`)
+    let left = &word[..equals_pos];
+    if let Some(bracket_start) = left.iter().position(|&b| b == b'[') {
+        // Find matching `]` — scan from bracket_start to equals_pos
+        if let Some(rel_close) = left[bracket_start..].iter().rposition(|&b| b == b']') {
+            let bracket_end = bracket_start + rel_close + 1; // inclusive of ]
+            // Emit identifier part: word[..bracket_start]
+            if bracket_start > 0 {
+                out.push(HighlightRegion {
+                    start: base_offset as u32,
+                    end: (base_offset + bracket_start) as u32,
+                    style: TokenKind::Assign as u8,
+                });
+            }
+            // Emit bracket part: word[bracket_start..bracket_end]
+            out.push(HighlightRegion {
+                start: (base_offset + bracket_start) as u32,
+                end: (base_offset + bracket_end) as u32,
+                style: TokenKind::AssignArrayBracket as u8,
+            });
+            // Emit =value part: word[equals_pos..]
+            out.push(HighlightRegion {
+                start: (base_offset + equals_pos) as u32,
+                end: (base_offset + word.len()) as u32,
+                style: TokenKind::Assign as u8,
+            });
+            return;
+        }
+    }
+    // No brackets — emit whole word as Assign
+    out.push(HighlightRegion {
+        start: base_offset as u32,
+        end: (base_offset + word.len()) as u32,
+        style: TokenKind::Assign as u8,
+    });
 }
 
 /// Check if a byte sequence looks like a filesystem path.

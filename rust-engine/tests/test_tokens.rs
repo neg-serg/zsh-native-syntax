@@ -289,3 +289,19 @@ fn test_feature003_fallbacks_valid() {
         );
     }
 }
+
+// ── Feature 004: PathTilde ──
+
+#[test]
+fn test_feature004_path_tilde() {
+    let kind = TokenKind::PathTilde;
+    assert_eq!(kind as u8, 71, "PathTilde discriminant should be 71");
+    assert_eq!(kind.to_style_key(), "path-tilde");
+    assert_eq!(kind.default_style(), "fg=green");
+    assert_eq!(kind.fallback(), Some(TokenKind::Path));
+    assert_eq!(token_kind_from_style_key("path-tilde"), Some(TokenKind::PathTilde));
+    assert_eq!(TokenKind::from_discriminant(71), Some(TokenKind::PathTilde));
+    // Default style should parse
+    let parsed = StyleSpec::parse(kind.default_style());
+    assert!(parsed.is_ok(), "default style should parse");
+}

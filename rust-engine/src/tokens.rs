@@ -75,9 +75,11 @@ pub enum TokenKind {
     ParamVar = 68,
     ParamOper = 69,
     ParamDefault = 70,
+    // --- Feature 004: Token completion & path highlighting ---
+    PathTilde = 71,
 }
 
-pub const NUM_TOKEN_KINDS: usize = 71;
+pub const NUM_TOKEN_KINDS: usize = 72;
 
 impl TokenKind {
     /// Map token kind to the zsh-syntax-highlighting style key name.
@@ -154,6 +156,7 @@ impl TokenKind {
             TokenKind::ParamVar => "paramvar",
             TokenKind::ParamOper => "paramoper",
             TokenKind::ParamDefault => "paramdefault",
+            TokenKind::PathTilde => "path-tilde",
         }
     }
 
@@ -241,6 +244,7 @@ impl TokenKind {
             TokenKind::ParamVar => "fg=blue",
             TokenKind::ParamOper => "fg=141",
             TokenKind::ParamDefault => "fg=154",
+            TokenKind::PathTilde => "fg=green",
         }
     }
 
@@ -291,6 +295,7 @@ impl TokenKind {
             TokenKind::ParamVar => Some(TokenKind::DollarDoubleQuoted),
             TokenKind::ParamOper => Some(TokenKind::Default),
             TokenKind::ParamDefault => Some(TokenKind::Default),
+            TokenKind::PathTilde => Some(TokenKind::Path),
             _ => None,
         }
     }
@@ -370,6 +375,7 @@ pub fn token_kind_from_style_key(key: &str) -> Option<TokenKind> {
         "paramvar" => Some(TokenKind::ParamVar),
         "paramoper" => Some(TokenKind::ParamOper),
         "paramdefault" => Some(TokenKind::ParamDefault),
+        "path-tilde" => Some(TokenKind::PathTilde),
         _ => None,
     }
 }

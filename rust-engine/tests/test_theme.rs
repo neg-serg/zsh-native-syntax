@@ -117,6 +117,7 @@ fn test_ini_key_command_point_section_extended() {
 #[test]
 fn test_ini_key_paths_section_extended() {
     assert_eq!(theme::ini_key_to_token_kind("paths", "globbing-ext"), Some(65));
+    assert_eq!(theme::ini_key_to_token_kind("paths", "path-tilde"), Some(71));
 }
 
 #[test]
