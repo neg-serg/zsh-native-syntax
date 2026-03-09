@@ -58,9 +58,78 @@ fn test_ini_key_other_section() {
     assert_eq!(theme::ini_key_to_token_kind("other", "history-expansion"), Some(35));
 }
 
+// === Feature 003: New INI section tests ===
+
+#[test]
+fn test_ini_key_brackets_section() {
+    assert_eq!(theme::ini_key_to_token_kind("brackets", "bracket-level-1"), Some(45));
+    assert_eq!(theme::ini_key_to_token_kind("brackets", "bracket-level-2"), Some(46));
+    assert_eq!(theme::ini_key_to_token_kind("brackets", "bracket-level-3"), Some(47));
+    assert_eq!(theme::ini_key_to_token_kind("brackets", "paired-bracket"), Some(48));
+}
+
+#[test]
+fn test_ini_key_math_section() {
+    assert_eq!(theme::ini_key_to_token_kind("math", "mathvar"), Some(56));
+    assert_eq!(theme::ini_key_to_token_kind("math", "mathnum"), Some(57));
+    assert_eq!(theme::ini_key_to_token_kind("math", "matherr"), Some(58));
+}
+
+#[test]
+fn test_ini_key_for_loop_section() {
+    assert_eq!(theme::ini_key_to_token_kind("for-loop", "forvar"), Some(49));
+    assert_eq!(theme::ini_key_to_token_kind("for-loop", "fornum"), Some(50));
+    assert_eq!(theme::ini_key_to_token_kind("for-loop", "foroper"), Some(51));
+    assert_eq!(theme::ini_key_to_token_kind("for-loop", "forsep"), Some(52));
+}
+
+#[test]
+fn test_ini_key_case_section() {
+    assert_eq!(theme::ini_key_to_token_kind("case", "case-input"), Some(53));
+    assert_eq!(theme::ini_key_to_token_kind("case", "case-parentheses"), Some(54));
+    assert_eq!(theme::ini_key_to_token_kind("case", "case-condition"), Some(55));
+}
+
+#[test]
+fn test_ini_key_param_expansion_section() {
+    assert_eq!(theme::ini_key_to_token_kind("param-expansion", "paramvar"), Some(68));
+    assert_eq!(theme::ini_key_to_token_kind("param-expansion", "paramoper"), Some(69));
+    assert_eq!(theme::ini_key_to_token_kind("param-expansion", "paramdefault"), Some(70));
+}
+
+// === Feature 003: Extended keys in existing sections ===
+
+#[test]
+fn test_ini_key_base_section_extended() {
+    assert_eq!(theme::ini_key_to_token_kind("base", "here-string-tri"), Some(59));
+    assert_eq!(theme::ini_key_to_token_kind("base", "here-string-text"), Some(60));
+    assert_eq!(theme::ini_key_to_token_kind("base", "here-string-var"), Some(61));
+    assert_eq!(theme::ini_key_to_token_kind("base", "exec-descriptor"), Some(40));
+}
+
+#[test]
+fn test_ini_key_command_point_section_extended() {
+    assert_eq!(theme::ini_key_to_token_kind("command-point", "single-sq-bracket"), Some(62));
+    assert_eq!(theme::ini_key_to_token_kind("command-point", "double-sq-bracket"), Some(63));
+    assert_eq!(theme::ini_key_to_token_kind("command-point", "double-paren"), Some(64));
+}
+
+#[test]
+fn test_ini_key_paths_section_extended() {
+    assert_eq!(theme::ini_key_to_token_kind("paths", "globbing-ext"), Some(65));
+}
+
+#[test]
+fn test_ini_key_other_section_extended() {
+    assert_eq!(theme::ini_key_to_token_kind("other", "variable"), Some(66));
+    assert_eq!(theme::ini_key_to_token_kind("other", "assign-array-bracket"), Some(67));
+}
+
 #[test]
 fn test_ini_key_unknown_keys_ignored() {
-    assert_eq!(theme::ini_key_to_token_kind("base", "exec-descriptor"), None);
+    // exec-descriptor now maps to NumericFd (40) — no longer ignored
+    assert_eq!(theme::ini_key_to_token_kind("base", "exec-descriptor"), Some(40));
+    // F-Sy-H meta-styles are still ignored
     assert_eq!(theme::ini_key_to_token_kind("base", "recursive-base"), None);
     assert_eq!(theme::ini_key_to_token_kind("base", "secondary"), None);
     assert_eq!(theme::ini_key_to_token_kind("nonexistent", "foo"), None);
@@ -93,7 +162,7 @@ fn test_parse_ini_unknown_section_ignored() {
 fn test_parse_ini_unknown_key_ignored() {
     let ini = b"[base]\nexec-descriptor = fg=red\ndefault = none\n";
     let result = theme::parse_ini_content(ini);
-    assert_eq!(result.styles.len(), 1); // only default, exec-descriptor ignored
+    assert_eq!(result.styles.len(), 2); // both default and exec-descriptor now recognized
 }
 
 #[test]
