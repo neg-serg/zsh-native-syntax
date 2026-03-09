@@ -94,6 +94,8 @@ pub unsafe extern "C" fn znsyn_engine_free(engine: *mut Engine) {
 }
 
 /// Highlight a command line buffer.
+/// `cursor_pos` is the byte offset of the cursor for paired-bracket matching.
+/// Pass UINT32_MAX (0xFFFFFFFF) to disable paired-bracket highlighting.
 #[no_mangle]
 pub unsafe extern "C" fn znsyn_engine_highlight(
     engine: *mut Engine,
@@ -102,6 +104,7 @@ pub unsafe extern "C" fn znsyn_engine_highlight(
     out: *mut HighlightRegion,
     out_cap: usize,
     out_len: *mut usize,
+    cursor_pos: u32,
 ) -> c_int {
     clear_last_error();
 
@@ -122,7 +125,7 @@ pub unsafe extern "C" fn znsyn_engine_highlight(
 
         let output = std::slice::from_raw_parts_mut(out, out_cap);
 
-        match engine.highlight(input, output) {
+        match engine.highlight(input, output, cursor_pos) {
             Ok(n) => {
                 *out_len = n;
                 ZNSYN_OK

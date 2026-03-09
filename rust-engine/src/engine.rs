@@ -63,10 +63,14 @@ impl Engine {
     ///
     /// Results are written to the caller-provided `output` slice.
     /// If the output is too small, returns Err(needed_capacity).
+    ///
+    /// `cursor_pos` is the byte offset of the cursor for paired-bracket matching.
+    /// Pass `u32::MAX` to disable paired-bracket highlighting.
     pub fn highlight(
         &mut self,
         input: &[u8],
         output: &mut [HighlightRegion],
+        cursor_pos: u32,
     ) -> Result<usize, usize> {
         self.region_buf.clear();
 
@@ -83,6 +87,27 @@ impl Engine {
         // Parse the input and collect highlight regions
         let mut parser = Parser::new(input, &self.classifier);
         parser.parse(&mut self.region_buf);
+
+        // Paired-bracket post-pass: if cursor is at a bracket, restyle both matched regions
+        if cursor_pos != u32::MAX {
+            for pair in &parser.bracket_pairs {
+                let at_open = pair.open_pos == cursor_pos
+                    || (cursor_pos > 0 && pair.open_pos == cursor_pos - 1);
+                let at_close = pair.close_pos == cursor_pos
+                    || (cursor_pos > 0 && pair.close_pos == cursor_pos - 1);
+                if at_open || at_close {
+                    if pair.open_region_idx < self.region_buf.len() {
+                        self.region_buf[pair.open_region_idx].style =
+                            crate::tokens::TokenKind::PairedBracket as u8;
+                    }
+                    if pair.close_region_idx < self.region_buf.len() {
+                        self.region_buf[pair.close_region_idx].style =
+                            crate::tokens::TokenKind::PairedBracket as u8;
+                    }
+                    break;
+                }
+            }
+        }
 
         // Copy to caller's buffer
         let n = self.region_buf.len();
