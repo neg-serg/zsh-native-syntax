@@ -16,6 +16,7 @@
 #include <string.h>
 #include <limits.h>
 #include <sys/stat.h>
+#include <pwd.h>
 
 /**
  * Classify a command word using zsh's hash tables.
@@ -90,7 +91,9 @@ uint8_t classify_command(const uint8_t *name, size_t name_len)
 uint8_t check_path_exists(const uint8_t *path, size_t path_len)
 {
     char buf[PATH_MAX];
+    char expanded[PATH_MAX];
     struct stat st;
+    const char *resolved;
 
     if (!path || path_len == 0 || path_len >= sizeof(buf))
         return 0;
@@ -98,7 +101,52 @@ uint8_t check_path_exists(const uint8_t *path, size_t path_len)
     memcpy(buf, path, path_len);
     buf[path_len] = '\0';
 
-    if (stat(buf, &st) != 0)
+    resolved = buf;
+
+    /* Expand tilde: ~/... or ~user/... */
+    if (buf[0] == '~') {
+        const char *home = NULL;
+        size_t home_len;
+        const char *rest;   /* part after ~ or ~user */
+
+        if (buf[1] == '/' || buf[1] == '\0') {
+            /* ~/... — current user */
+            home = getenv("HOME");
+            rest = buf + 1;
+        } else {
+            /* ~user/... */
+            char *slash = strchr(buf + 1, '/');
+            char user[256];
+            size_t ulen;
+            struct passwd *pw;
+
+            if (slash) {
+                ulen = (size_t)(slash - buf - 1);
+                rest = slash;
+            } else {
+                ulen = strlen(buf + 1);
+                rest = buf + 1 + ulen;
+            }
+            if (ulen > 0 && ulen < sizeof(user)) {
+                memcpy(user, buf + 1, ulen);
+                user[ulen] = '\0';
+                pw = getpwnam(user);
+                if (pw)
+                    home = pw->pw_dir;
+            }
+        }
+
+        if (home) {
+            home_len = strlen(home);
+            if (home_len + strlen(rest) < sizeof(expanded)) {
+                memcpy(expanded, home, home_len);
+                strcpy(expanded + home_len, rest);
+                resolved = expanded;
+            }
+        }
+    }
+
+    if (stat(resolved, &st) != 0)
         return 0;
 
     return S_ISDIR(st.st_mode) ? 2 : 1;
