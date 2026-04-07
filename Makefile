@@ -92,12 +92,14 @@ test: test-rust test-integration
 bench:
 	cd $(RUST_DIR) && $(CARGO) bench
 
-# Install to zsh module directory
+# Install to user module directory (override with: make install ZSH_MOD_DIR=/path)
+ZSH_MOD_DIR ?= $(HOME)/.local/lib/zsh
+
 install: c-shim
-	@ZSH_MOD_DIR=$$(zsh -c 'echo $$module_path[1]'); \
-	echo "Installing to $$ZSH_MOD_DIR/"; \
-	install -d "$$ZSH_MOD_DIR"; \
-	install -m 755 $(MODULE) "$$ZSH_MOD_DIR/"
+	@echo "Installing to $(ZSH_MOD_DIR)/"; \
+	install -d "$(ZSH_MOD_DIR)"; \
+	install -m 755 $(MODULE) "$(ZSH_MOD_DIR)/"; \
+	install -m 644 zsh-native-syntax.plugin.zsh "$(ZSH_MOD_DIR)/"
 
 # Clean everything
 clean:
