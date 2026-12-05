@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <sys/stat.h>
+#include <wchar.h>
 
 /* ── Global state ────────────────────────────────────────────── */
 
@@ -30,7 +31,189 @@ static znsyn_engine_t *g_engine = NULL;
 
 /* Pre-allocated output buffer for highlight regions */
 #define REGION_BUF_CAP 512
+
+/* Must match MAX_INPUT_SIZE in rust-engine/src/engine.rs: longer buffers are
+ * not highlighted, so their offsets are never converted either. */
+#define ZNSYN_MAX_INPUT_SIZE (1024u * 1024u)
 static znsyn_region_t g_regions[REGION_BUF_CAP];
+
+/* Output arrays for the builtin. Kept static: zsh calls the builtin from a
+ * single thread and the arrays are rebuilt on every call. */
+static const char *g_style_ptrs[REGION_BUF_CAP];
+static uint32_t g_byte_offs[REGION_BUF_CAP * 2];
+static uint32_t g_char_offs[REGION_BUF_CAP * 2];
+
+/* ── Metafied byte offsets → character offsets ──────────────────
+ *
+ * ZLE hands BUFFER to widgets as a metafied multibyte string, while
+ * region_highlight takes character positions in the wide-char editing line.
+ * The Rust engine tokenizes the metafied bytes, so its offsets are byte
+ * offsets; feeding them to region_highlight shifts every region after the
+ * first non-ASCII character and can end a region past the line.
+ *
+ * The decoding below mirrors zsh's own conversion: Meta pairs are
+ * unmetafied first, a valid multibyte sequence is one character, and bytes
+ * that cannot start or continue a sequence are one character each, which is
+ * how zsh maps invalid input onto its wide-char line.
+ */
+
+struct znsyn_off_order {
+    size_t byte;
+    size_t slot;
+};
+
+static int
+znsyn_off_cmp(const void *a, const void *b)
+{
+    const struct znsyn_off_order *x = a;
+    const struct znsyn_off_order *y = b;
+
+    if (x->byte < y->byte)
+        return -1;
+    if (x->byte > y->byte)
+        return 1;
+    return 0;
+}
+
+/* Unmetafy BUFFER into a temporary array; free with zfree(raw, buf_len + 1). */
+/**/
+static unsigned char *
+znsyn_unmetafy(const char *buf, size_t buf_len, size_t *raw_lenp)
+{
+    unsigned char *raw = (unsigned char *)zalloc(buf_len + 1);
+    size_t i = 0, r = 0;
+
+    while (i < buf_len) {
+        if ((unsigned char)buf[i] == (unsigned char)Meta && i + 1 < buf_len) {
+            raw[r++] = (unsigned char)buf[i + 1] ^ 0x20;
+            i += 2;
+        } else {
+            raw[r++] = (unsigned char)buf[i];
+            i++;
+        }
+    }
+    *raw_lenp = r;
+    return raw;
+}
+
+/* Length of the next character, following zlelinefromstring(): a valid
+ * multibyte sequence is one character, and a byte that is invalid or
+ * truncated is one character on its own. */
+/**/
+static size_t
+znsyn_raw_next(const unsigned char *raw, size_t raw_len, size_t pos,
+               mbstate_t *mbs)
+{
+    wchar_t wc;
+    size_t cnt = mbrtowc(&wc, (const char *)(raw + pos), raw_len - pos, mbs);
+
+    if (cnt == (size_t)-2 || cnt == (size_t)-1 || cnt == 0)
+        cnt = 1;
+    return cnt;
+}
+
+/**/
+static void
+znsyn_byte_offsets_to_chars(const char *buf, size_t buf_len,
+                            const uint32_t *bytes, uint32_t *chars,
+                            size_t count)
+{
+    struct znsyn_off_order order[REGION_BUF_CAP * 2];
+    unsigned char *raw;
+    size_t raw_len, i, k, pos, meta_pos, raw_pos;
+    uint32_t nchars;
+    mbstate_t mbs;
+
+    if (count == 0)
+        return;
+
+    for (i = 0; i < count; i++) {
+        order[i].byte = bytes[i];
+        order[i].slot = i;
+    }
+    qsort(order, count, sizeof(order[0]), znsyn_off_cmp);
+
+    raw = znsyn_unmetafy(buf, buf_len, &raw_len);
+
+    /* Metafied byte offsets -> unmetafied byte offsets. Both sequences are
+     * ordered the same way, so the sorted array stays sorted. */
+    k = 0;
+    meta_pos = 0;
+    raw_pos = 0;
+    while (meta_pos < buf_len) {
+        while (k < count && order[k].byte == meta_pos)
+            order[k++].byte = raw_pos;
+        if ((unsigned char)buf[meta_pos] == (unsigned char)Meta
+            && meta_pos + 1 < buf_len) {
+            /* An offset inside a Meta pair has no character boundary of its
+             * own; treat it as the boundary before the escaped byte. */
+            while (k < count && order[k].byte == meta_pos + 1)
+                order[k++].byte = raw_pos;
+            meta_pos += 2;
+        } else {
+            meta_pos++;
+        }
+        raw_pos++;
+    }
+    while (k < count)
+        order[k++].byte = raw_pos;
+
+    /* Unmetafied bytes -> characters, exactly as zsh builds its wide line. */
+    memset(&mbs, 0, sizeof(mbs));
+    k = 0;
+    pos = 0;
+    nchars = 0;
+    while (k < count && order[k].byte == 0)
+        chars[order[k++].slot] = 0;
+    while (pos < raw_len) {
+        pos += znsyn_raw_next(raw, raw_len, pos, &mbs);
+        nchars++;
+        while (k < count && order[k].byte <= pos)
+            chars[order[k++].slot] = nchars;
+    }
+    while (k < count)
+        chars[order[k++].slot] = nchars;
+
+    zfree(raw, buf_len + 1);
+}
+
+/* Translate a character index (CURSOR, zle's wide-char position) into a
+ * metafied byte offset, which is what the engine's bracket matcher uses. */
+/**/
+static uint32_t
+znsyn_char_to_byte_offset(const char *buf, size_t buf_len, uint32_t target)
+{
+    unsigned char *raw;
+    size_t raw_len, raw_target, meta_pos, raw_pos;
+    mbstate_t mbs;
+    uint32_t chars = 0;
+
+    raw = znsyn_unmetafy(buf, buf_len, &raw_len);
+
+    memset(&mbs, 0, sizeof(mbs));
+    raw_pos = 0;
+    while (raw_pos < raw_len && chars < target) {
+        raw_pos += znsyn_raw_next(raw, raw_len, raw_pos, &mbs);
+        chars++;
+    }
+    raw_target = raw_pos;
+    zfree(raw, buf_len + 1);
+
+    if (raw_target >= raw_len)
+        return (uint32_t)buf_len;
+
+    meta_pos = 0;
+    raw_pos = 0;
+    while (meta_pos < buf_len && raw_pos < raw_target) {
+        if ((unsigned char)buf[meta_pos] == (unsigned char)Meta
+            && meta_pos + 1 < buf_len)
+            meta_pos += 2;
+        else
+            meta_pos++;
+        raw_pos++;
+    }
+    return (uint32_t)meta_pos;
+}
 
 /* Style strings are now managed by the Rust engine (queried via
  * znsyn_engine_get_style_str). The engine handles defaults, INI theme,
@@ -43,6 +226,18 @@ static znsyn_region_t g_regions[REGION_BUF_CAP];
  * Reads the BUFFER parameter, calls Rust engine, sets _znsyn_regions.
  * The zsh wrapper widget copies _znsyn_regions to region_highlight.
  */
+/**/
+static void
+znsyn_clear_regions(void)
+{
+    /* Publish an empty array so the widget does not re-append regions from
+     * the previous call when BUFFER is empty or highlighting failed. */
+    char **empty = (char **)zshcalloc(sizeof(char *));
+
+    setaparam("_znsyn_regions", empty);
+}
+
+/**/
 static int
 bin_znsyn_highlight(UNUSED(char *name), UNUSED(char **argv),
                     UNUSED(Options ops), UNUSED(int func))
@@ -58,18 +253,23 @@ bin_znsyn_highlight(UNUSED(char *name), UNUSED(char **argv),
     if (!g_engine)
         return 1;
 
-    /* Read BUFFER parameter (set by ZLE) */
+    /* Read BUFFER parameter (set by ZLE). It is metafied. */
     buffer = getsparam("BUFFER");
-    if (!buffer || !*buffer)
+    if (!buffer || !*buffer) {
+        znsyn_clear_regions();
         return 0;
+    }
 
     buf_len = strlen(buffer);
 
-    /* Read CURSOR parameter for paired-bracket matching */
+    /* Read CURSOR parameter for paired-bracket matching. CURSOR is a
+     * character index; the engine positions are metafied byte offsets. */
     {
         zlong cval = getiparam("CURSOR");
-        if (cval >= 0 && (size_t)cval <= buf_len)
-            cursor_pos = (uint32_t)cval;
+        if (cval >= 0 && (zlong)cval <= (zlong)buf_len
+            && buf_len <= ZNSYN_MAX_INPUT_SIZE)
+            cursor_pos = znsyn_char_to_byte_offset(
+                buffer, buf_len, (uint32_t)cval);
     }
 
     /* Call the Rust engine */
@@ -83,18 +283,16 @@ bin_znsyn_highlight(UNUSED(char *name), UNUSED(char **argv),
         cursor_pos
     );
 
-    if (rc != ZNSYN_OK || out_len == 0)
+    if (rc != ZNSYN_OK || out_len == 0) {
+        znsyn_clear_regions();
         return 0;
+    }
 
-    /* Build region_highlight array.
-     * Format: "START END STYLE_SPEC memo=zsh-native-syntax"
-     */
-    arr = (char **)zshcalloc((out_len + 1) * sizeof(char *));
-
+    /* Resolve styles and collect byte offsets. Extension matching runs on
+     * the metafied bytes, before the offsets are converted for zsh. */
     for (i = 0; i < out_len; i++) {
         uint8_t style_idx = g_regions[i].style;
         const char *style_str;
-        char entry[256];
 
         /* Query engine for effective style (includes defaults, INI, custom) */
         style_str = znsyn_engine_get_style_str(g_engine, style_idx);
@@ -103,7 +301,7 @@ bin_znsyn_highlight(UNUSED(char *name), UNUSED(char **argv),
 
         /* Extension post-processing: for Default-styled argument regions,
          * check if the word has a file extension with a known style. */
-        if (style_idx == ZNSYN_TOKEN_DEFAULT && buffer) {
+        if (style_idx == ZNSYN_TOKEN_DEFAULT) {
             uint32_t rs = g_regions[i].start;
             uint32_t re = g_regions[i].end;
             if (re > rs && re <= buf_len) {
@@ -130,10 +328,27 @@ bin_znsyn_highlight(UNUSED(char *name), UNUSED(char **argv),
             }
         }
 
+        g_style_ptrs[i] = style_str;
+        g_byte_offs[i * 2] = g_regions[i].start;
+        g_byte_offs[i * 2 + 1] = g_regions[i].end;
+    }
+
+    /* region_highlight wants characters, not metafied bytes. */
+    znsyn_byte_offsets_to_chars(buffer, buf_len, g_byte_offs, g_char_offs,
+                                out_len * 2);
+
+    /* Build region_highlight array.
+     * Format: "START END STYLE_SPEC memo=zsh-native-syntax"
+     */
+    arr = (char **)zshcalloc((out_len + 1) * sizeof(char *));
+
+    for (i = 0; i < out_len; i++) {
+        char entry[256];
+
         snprintf(entry, sizeof(entry), "%u %u %s memo=zsh-native-syntax",
-                 (unsigned)g_regions[i].start,
-                 (unsigned)g_regions[i].end,
-                 style_str);
+                 (unsigned)g_char_offs[i * 2],
+                 (unsigned)g_char_offs[i * 2 + 1],
+                 g_style_ptrs[i]);
 
         arr[i] = ztrdup(entry);
     }
